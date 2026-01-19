@@ -1,184 +1,369 @@
-import React, { useState } from 'react'
-import { Input, TextArea } from '../../../components/form/Input'
-import { RoundFileButton, FileButton, Button } from '../../../components/form/Buttons'
-import styles from '../../../styles/Admin/AddRoom.module.css'
-import { Badges } from '../../../components/form/Badges'
-import { FaTv, FaWifi } from "react-icons/fa6";
-import { TbAirConditioning } from "react-icons/tb";
-import { IoBed } from "react-icons/io5";
-import ImageComponent from '../../components/ImageComponent'
-import { amenities } from '../../../utils/data'
-import Card from '../../../components/form/Card'
+// src/Admin/pages/Room/AddRoom.jsx
+import React, { useState } from "react";
+import { Input, TextArea } from "../../../components/form/Input";
+import { RoundFileButton, Button } from "../../../components/form/Buttons";
+import { Badges } from "../../../components/form/Badges";
+import ImageComponent from "../../components/ImageComponent";
+import Card from "../../../components/form/Card";
+import { amenities as AMENITIES } from "../../../utils/data";
+import { ROOM_TYPES as ROOM_TYPES } from "../../../utils/data";
+import { createRoom as createRoomService } from "../../../services/roomService";
+
+/**
+ * AddRoom (connected)
+ *
+ * - room_type is a dropdown sourced from backend enum (keeps exact values)
+ * - price input accepts comma separated values (service will turn into array)
+ * - images appended as `images` files in FormData
+ * - room_numbers stored as { number, unavailableDates: [] }
+ */
 
 function AddRoom() {
+  const [roomState, setRoomState] = useState({
+    title: "",
+    desc: "",
+    roomType: "room",
+    price: "", // comma-separated string or single number
+    maxPeople: 1,
+    selectedAmenities: [],
+    newFiles: [], // File[]
+    roomNumbers: [], // [{ number: "101", unavailableDates: [] }]
+  });
 
-    const [values, setValues] = useState({
-        title: '',
-        description: '',
-        category: '',
-        price: Number,
-        amenities: [],
-        images: [],
-        videos: [],
-        roomNum: []
-    })
+  const [roomNumValue, setRoomNumValue] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
 
-    const [roomNumValue, setRoomNumValue] = useState('')
+  const handleInput = (e) => {
+    const { name, value } = e.target;
+    setRoomState((p) => ({ ...p, [name]: value }));
+  };
 
-    const inputs = [
-        {
-            id: 1,
-            name: 'title',
-            type: 'text',
-            label: 'Title',
-        },
-        {
-            id: 2,
-            name: 'category',
-            type: 'text',
-            label: 'Category',
-        },
-        {
-            id: 3,
-            name: 'price',
-            type: 'number',
-            label: 'Price',
-        },
-    ]
+  // toggle amenity selection (store full object: { id, name, icon })
+  const toggleAmenity = (data) => {
+    setRoomState((prev) => {
+      const exists = prev.selectedAmenities.some(
+        (a) => a.id === data.id || a.name === data.name
+      );
+      return {
+        ...prev,
+        selectedAmenities: exists
+          ? prev.selectedAmenities.filter(
+              (a) => !(a.id === data.id || a.name === data.name)
+            )
+          : [
+              ...prev.selectedAmenities,
+              { id: data.id, name: data.name, icon: data.icon ?? "" },
+            ],
+      };
+    });
+  };
 
-    const handleInput = (e) => {
-        setValues({ ...values, [e.target.name]: e.target.value })
+  const handleAddImagesFile = (e) => {
+    const selectedFiles = Array.from(e.target.files || []);
+    if (selectedFiles.length === 0) return;
+    setRoomState((prev) => ({
+      ...prev,
+      newFiles: [...prev.newFiles, ...selectedFiles],
+    }));
+  };
+
+  const handleAddRoomNum = () => {
+    const trimmed = String(roomNumValue).trim();
+    if (!trimmed) return;
+    setRoomState((prev) => ({
+      ...prev,
+      roomNumbers: [
+        ...prev.roomNumbers,
+        { number: trimmed, unavailableDates: [] },
+      ],
+    }));
+    setRoomNumValue("");
+  };
+
+  const removeRoomNum = (number) => {
+    setRoomState((prev) => ({
+      ...prev,
+      roomNumbers: prev.roomNumbers.filter((r) => r.number !== number),
+    }));
+  };
+
+  const validate = () => {
+    if (!roomState.title.trim()) return "Title is required.";
+    if (!roomState.desc.trim()) return "Description is required.";
+    if (!roomState.price || !String(roomState.price).trim())
+      return "At least one price is required.";
+    return null;
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError("");
+    setSuccess("");
+    const v = validate();
+    if (v) {
+      setError(v);
+      return;
     }
 
-    const addAmenities = (data) => {
-        if (values.amenities.find((amenity) => amenity.id === data.id)) {
-            const index = values.amenities.findIndex((amentity) => amentity.id === data.id)
-            values.amenities.splice(index, 1);
-            setValues({ ...values })
-        } else {
-            values.amenities.push(data)
-            setValues({ ...values })
-        }
+    setSaving(true);
+    try {
+      // createRoomService expects keys matching buildRoomFormData:
+      // - title, desc, roomType, price (string or array), maxPeople, selectedAmenities, roomNumbers, newFiles
+      const payload = {
+        title: roomState.title,
+        desc: roomState.desc,
+        roomType: roomState.roomType || "room",
+        price: roomState.price, // e.g., "70000" or "70000, 65000"
+        maxPeople: Number(roomState.maxPeople) || 1,
+        selectedAmenities: roomState.selectedAmenities,
+        roomNumbers: roomState.roomNumbers,
+        newFiles: roomState.newFiles,
+      };
+
+      const res = await createRoomService(payload);
+      if (res && res.success) {
+        setSuccess(res.message || "Room created successfully.");
+        // reset
+        setRoomState({
+          title: "",
+          desc: "",
+          roomType: "room",
+          price: "",
+          maxPeople: 1,
+          selectedAmenities: [],
+          newFiles: [],
+          roomNumbers: [],
+        });
+      } else {
+        setError(res?.message || "Failed to create room.");
+      }
+    } catch (err) {
+      console.error("Failed to create room:", err);
+      setError(
+        err?.response?.data?.message || err?.message || "Failed to create room."
+      );
+    } finally {
+      setSaving(false);
     }
+  };
 
-    const removeAmenities = (data) => {
-        if (values.amenities.find((amenity) => amenity.id === data.id)) {
-            const index = values.amenities.findIndex((amentity) => amentity.id === data.id)
-            values.amenities.splice(index, 1);
-            setValues({ ...values })
-        }
-    }
+  return (
+    <div className="px-4 py-8 w-full">
+      <Card headTitle="Add Room Form">
+        <form onSubmit={handleSubmit} className="w-full max-w-3xl mx-auto">
+          {success && (
+            <div className="mb-4 p-3 rounded bg-green-50 text-green-800">
+              {success}
+            </div>
+          )}
+          {error && (
+            <div className="mb-4 p-3 rounded bg-red-50 text-red-800">
+              {error}
+            </div>
+          )}
 
-    const handleAddImagesFile = async (e) => {
-        const selectedImages = e.target.files
-        const selectedFileArray = Array.from(selectedImages)
-        selectedFileArray.map((file) => {
-            values.images.push(file)
-            setValues({ ...values })
-        })
-    }
-
-    const handleAddRoomNum = () => {
-        if (roomNumValue !== '') {
-            values.roomNum.push({ roomNum: roomNumValue, unavailableDates: [] })
-            setValues({ ...values })
-            setRoomNumValue('')
-        }
-    }
-
-console.log(values)
-
-    return (
-        <div className="p-[30px] pt-10 w-full">
-            <Card
-                headTitle='Add Room Form'
-                styles={{ width: ' 70%', marginLeft: 'auto', marginRight: 'auto' }}
-                cardStyle={{ width: ' 100%', marginLeft: 'auto', marginRight: 'auto' }}
+          {/* Title */}
+          <div className="mb-6">
+            <label
+              htmlFor="title"
+              className="block text-sm font-semibold text-gray-700 mb-2"
             >
-                <div>
-                    {
-                        inputs.map((input) => (
-                            <Input key={input.id} {...input} value={values[input.name]} onChange={handleInput} />
+              Title
+            </label>
+            <Input
+              id="title"
+              name="title"
+              type="text"
+              placeholder="e.g. King Size Suite"
+              value={roomState.title}
+              onChange={handleInput}
+            />
+          </div>
 
-                        )).splice(0, 1)
-                    }
-                    <TextArea />
-                    {
-                        inputs.map((input) => (
-                            <Input key={input.id} {...input} value={values[input.name]} onChange={handleInput} />
+          {/* Description */}
+          <div className="mb-6">
+            <label
+              htmlFor="desc"
+              className="block text-sm font-semibold text-gray-700 mb-2"
+            >
+              Description
+            </label>
+            <TextArea
+              id="desc"
+              name="desc"
+              value={roomState.desc}
+              onChange={handleInput}
+              placeholder="Describe the room, facilities..."
+            />
+          </div>
 
-                        )).splice(1)
-                    }
+          {/* Category & Price */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+            <div>
+              <label htmlFor="roomType" className="block text-sm font-semibold text-gray-700 mb-2">
+                Category
+              </label>
+              <select
+                id="roomType"
+                name="roomType"
+                value={roomState.roomType}
+                onChange={(e) => setRoomState((p) => ({ ...p, roomType: e.target.value }))}
+                className="w-full border rounded px-3 py-2 text-sm"
+              >
+                {ROOM_TYPES.map((t) => (
+                  <option key={t.value} value={t.value}>
+                    {t.label}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-                    <div style={{ marginBottom: '25px' }}>
-                        <div className='font-bold mb-4'>Select Room Amenities</div>
-                        <div className={styles.amenities_container}>
-                            {
-                                amenities.map((data, i) => (
-                                    <Badges select={values.amenities.find((res) => res.id === data.id) ? true : false} data={data} key={i} addAmenities={addAmenities} removeAmenities={removeAmenities} />
-                                ))
-                            }
-                        </div>
-                        {
-                            values.amenities.length > 0 && (
-                                <div className='mt-5 flex'>
-                                    <div className='font-bold mr-3'>Amenities Selected: </div>
-                                    <div>
-                                        {
-                                            values.amenities.map(amenity => (
-                                                <span key={amenity.id}>{amenity.name}, </span>
-                                            ))
-                                        }
-                                    </div>
-                                </div>
-                            )
-                        }
+            <div className="md:col-span-1">
+              <label
+                htmlFor="price"
+                className="block text-sm font-semibold text-gray-700 mb-2"
+              >
+                Price(s)
+              </label>
+              <Input
+                id="price"
+                name="price"
+                type="text"
+                placeholder="e.g. 50000 or 70000, 60000"
+                value={roomState.price}
+                onChange={handleInput}
+              />
+              <p className="text-xs text-gray-500 mt-1">
+                Comma-separated for multiple price tiers; first value is main
+                price.
+              </p>
+            </div>
+
+            <div>
+              <label
+                htmlFor="maxPeople"
+                className="block text-sm font-semibold text-gray-700 mb-2"
+              >
+                Max People
+              </label>
+              <Input
+                id="maxPeople"
+                name="maxPeople"
+                type="number"
+                placeholder="e.g. 2"
+                value={roomState.maxPeople}
+                onChange={handleInput}
+                min={1}
+              />
+            </div>
+          </div>
+
+          {/* Amenities */}
+          <div className="mb-6">
+            <div className="font-semibold text-gray-800 mb-3">
+              Select Room Amenities
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {AMENITIES.map((amenity) => {
+                const selected = roomState.selectedAmenities.some(
+                  (a) => a.id === amenity.id || a.name === amenity.name
+                );
+                return (
+                  <Badges
+                    key={amenity.id}
+                    data={amenity}
+                    select={selected}
+                    addAmenities={() => toggleAmenity(amenity)}
+                    removeAmenities={() => toggleAmenity(amenity)}
+                  />
+                );
+              })}
+            </div>
+
+            {roomState.selectedAmenities.length > 0 && (
+              <div className="mt-4 text-sm text-gray-700">
+                <span className="font-semibold mr-2">Amenities selected:</span>
+                <span>
+                  {roomState.selectedAmenities.map((a) => a.name).join(", ")}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* Room numbers */}
+          <div className="mb-6">
+            <div className="font-semibold text-gray-800 mb-3">
+              Add Room Number
+            </div>
+            <div className="flex gap-2 items-center">
+              <input
+                type="text"
+                className="border rounded px-3 py-2 w-28 text-sm"
+                value={roomNumValue}
+                onChange={(e) => setRoomNumValue(e.target.value)}
+                placeholder="e.g. 101"
+              />
+              <Button
+                text="Add"
+                handleClick={handleAddRoomNum}
+                styles={{ padding: "8px" }}
+              />
+            </div>
+
+            {roomState.roomNumbers.length > 0 && (
+              <div className="mt-4 flex flex-wrap gap-2 items-center">
+                <div className="font-semibold mr-2">Room Numbers Added:</div>
+                <div className="flex flex-wrap gap-2">
+                  {roomState.roomNumbers.map((r, index) => (
+                    <div
+                      key={index}
+                      className="relative inline-flex items-center bg-gray-100 px-3 py-1 rounded"
+                    >
+                      <span className="text-sm">{r.number}</span>
+                      <button
+                        type="button"
+                        onClick={() => removeRoomNum(r.number)}
+                        className="ml-2 -mr-2 w-6 h-6 flex items-center justify-center rounded-full bg-red-600 text-white text-xs"
+                      >
+                        ×
+                      </button>
                     </div>
-
-                    <div style={{ marginBottom: '25px' }}>
-                        <div className='font-bold mb-4'>Add Room Number</div>
-                        <div>
-                            <input type="text" className='border w-[100px] h-[34px]' value={roomNumValue} onChange={(e) => setRoomNumValue(e.target.value)} />
-                            <Button text='Add' styles={{ padding: '8px' }} handleClick={handleAddRoomNum} />
-                        </div>
-                        {
-                            values.roomNum.length > 0 && (
-                                <div className='mt-5 flex'>
-                                    <div className='font-bold mr-3'>Room Number Added: </div>
-                                    <div className=' flex gap-2'>
-                                        {
-                                            values.roomNum.map((roomNum, i) => (
-                                                <div key={i} className='relative'>
-                                                    <div className=' bg-gray-300 p-[10px]'>{roomNum.roomNum} </div>
-                                                    <span
-                                                        onClick={() => setValues({...values, roomNum: values.roomNum.filter((num) => num !== roomNum)})}
-                                                        className='absolute top-[-8px] right-0 w-[20px] h-[20px] flex justify-center items-center bg-red-700 rounded-full text-white cursor-pointer'
-                                                        > 
-                                                        x
-                                                    </span>
-                                                </div>
-                                            ))
-                                        }
-                                    </div>
-                                </div>
-                            )
-                        }
-                    </div>
-
-
-                    <RoundFileButton handleAddImagesFile={handleAddImagesFile} />
-
-                    <div className='flex gap-4 overflow-x-scroll mt-8 overflow-y-hidden'>
-                        <ImageComponent data={values} />
-                    </div>
-
-                    <div className='mt-8 mr-auto ml-auto w-max'>
-                        <Button text='Submit Room' />
-                    </div>
+                  ))}
                 </div>
-            </Card>
-        </div>
-    )
+              </div>
+            )}
+          </div>
+
+          {/* File upload (images) */}
+          <div className="mb-6">
+            <div className="font-semibold text-gray-800 mb-3">Room Images</div>
+            <div className="mb-4">
+              <RoundFileButton handleAddImagesFile={handleAddImagesFile} />
+            </div>
+
+            {roomState.newFiles.length > 0 && (
+              <div className="mt-2 overflow-x-auto">
+                <div className="flex gap-3">
+                  <ImageComponent data={{ images: roomState.newFiles }} />
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* submit */}
+          <div className="mt-8 flex justify-center">
+            <Button
+              text={saving ? "Submitting..." : "Submit Room"}
+              type="submit"
+              disabled={saving}
+            />
+          </div>
+        </form>
+      </Card>
+    </div>
+  );
 }
 
-export default AddRoom
+export default AddRoom;

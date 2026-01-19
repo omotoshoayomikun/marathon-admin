@@ -1,5 +1,5 @@
 import { FaTv, FaWifi } from "react-icons/fa6";
-import { TbAirConditioning } from "react-icons/tb";
+import { TbAirConditioning, TbMeat } from "react-icons/tb";
 import { IoBed } from "react-icons/io5";
 
 export const amenities = [
@@ -10,8 +10,8 @@ export const amenities = [
     },
     {
         id: 2,
-        name: 'Air Conditioner',
-        iconName: <TbAirConditioning size={20} />,
+        name: 'Breakfast Included',
+        iconName: <TbMeat size={20} />,
     },
     {
         id: 3,
@@ -29,3 +29,12 @@ export const amenities = [
         iconName: <IoBed size={20} />,
     },
 ]
+
+export const ROOM_TYPES = [
+  { value: "room", label: "Room" },
+  { value: "dining", label: "Dining" },
+  { value: "lounge", label: "Lounge" },
+  { value: "conference", label: "Conference" },
+  { value: "office", label: "Office" },
+  { value: "other", label: "Other" },
+];
